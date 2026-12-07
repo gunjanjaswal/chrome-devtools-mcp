@@ -40,6 +40,7 @@ export interface McpArguments
   experimentalToonFormat: boolean;
   experimentalDataFormat?: 'default' | 'toon' | 'gcf';
   experimentalIncludeAllPages: boolean;
+  experimentalCaptureNewTabRequests: boolean;
   experimentalInteropTools: boolean;
   experimentalScreencast: boolean;
   experimentalFfmpegPath?: string;
@@ -148,6 +149,14 @@ export const mcpOptions: McpOptions = {
     default: false,
     describe:
       'Whether to include all kinds of pages such as webviews or background pages as pages.',
+    reloadable: true,
+  },
+  experimentalCaptureNewTabRequests: {
+    type: 'boolean',
+    default: false,
+    describe:
+      'Capture network requests made by a newly opened tab (e.g. via window.open or target=_blank) from the moment it is created, including its very first navigation. Without this, requests issued before the tab finishes its initial navigation are missed.',
+    hidden: true,
     reloadable: true,
   },
   experimentalInteropTools: {

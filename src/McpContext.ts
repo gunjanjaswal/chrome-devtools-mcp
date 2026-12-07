@@ -57,6 +57,7 @@ import {
 import type {TraceResult} from './processors/PerformanceTrace.js';
 import type {Logger} from './types.js';
 import {McpWorker} from './McpWorker.js';
+import {NewTabNetworkCapture} from './NewTabNetworkCapture.js';
 import {
   fileUrlToPathWithPosixFallback,
   getTempFilePath,
@@ -219,6 +220,7 @@ export class McpContext implements Context, BrowserlessContext {
   #selectedPageFallbackRead = false;
 
   #serviceWorkerCollector?: ServiceWorkerCollector;
+  #newTabNetworkCapture?: NewTabNetworkCapture;
 
   #reconnectNotice = false;
 
@@ -426,6 +428,13 @@ export class McpContext implements Context, BrowserlessContext {
     // that installs a different browser removes them in #resetBrowserState().
     browser.on('targetcreated', this.#onTargetCreated);
     browser.on('targetdestroyed', this.#onTargetDestroyed);
+    if (this.#config.resolved.experimentalCaptureNewTabRequests) {
+      const capture = new NewTabNetworkCapture(this.logger);
+      this.#newTabNetworkCapture = capture;
+      await capture.start(browser).catch(err => {
+        this.logger?.('Failed to start new-tab network capture', err);
+      });
+    }
     await Promise.all([
       collector.init(this.createWorkersSnapshot()),
       this.createPagesSnapshot(),
@@ -446,6 +455,7 @@ export class McpContext implements Context, BrowserlessContext {
     this.#browser?.off('targetdestroyed', this.#onTargetDestroyed);
 
     this.#serviceWorkerCollector?.dispose();
+    this.#newTabNetworkCapture?.dispose();
     for (const mcpPage of this.#allMcpPages()) {
       this.#disposeMcpPage(mcpPage);
     }
@@ -461,6 +471,7 @@ export class McpContext implements Context, BrowserlessContext {
     this.#selectedPageFallbackRead = false;
     this.#traceResults = [];
     this.#serviceWorkerCollector = undefined;
+    this.#newTabNetworkCapture = undefined;
     this.#browser = undefined;
     this.#browserReady = undefined;
   }
@@ -500,6 +511,13 @@ export class McpContext implements Context, BrowserlessContext {
         this.#mcpPages.delete(target);
       }
       this.#workers.delete(target);
+      if (this.#newTabNetworkCapture) {
+        // @ts-expect-error internal Puppeteer target id.
+        const targetId: string | undefined = target._targetId;
+        if (targetId) {
+          this.#newTabNetworkCapture.forgetTarget(targetId);
+        }
+      }
     } catch (err) {
       this.logger?.('Error handling targetdestroyed', err);
     }
@@ -980,6 +998,7 @@ export class McpContext implements Context, BrowserlessContext {
           target.browserContext(),
         ),
         navigationTimeout: this.#options.navigationTimeout,
+        newTabNetworkCapture: this.#newTabNetworkCapture,
       });
     }
     this.#mcpPages.set(target, mcpPage);

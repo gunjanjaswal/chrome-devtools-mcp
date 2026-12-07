@@ -17,6 +17,7 @@ import {
   type UncaughtError,
 } from './collectors/PageCollector.js';
 import {LogpointManager} from './LogpointManager.js';
+import type {NewTabNetworkCapture} from './NewTabNetworkCapture.js';
 import type {Logpoint, LogpointOptions} from './utils/logpoint.js';
 import {TextSnapshot} from './TextSnapshot.js';
 import {
@@ -236,6 +237,7 @@ export class McpPage implements ContextPage {
   #config: ReadonlyServerConfig;
   #commentBridge?: DevToolsCommentBridge;
   #networkOverrideManager?: NetworkOverrideManager;
+  #newTabNetworkCapture?: NewTabNetworkCapture;
 
   constructor(
     target: Target,
@@ -245,11 +247,13 @@ export class McpPage implements ContextPage {
       locatorClass: typeof Locator;
       isolatedContextName?: string;
       navigationTimeout?: number;
+      newTabNetworkCapture?: NewTabNetworkCapture;
     },
   ) {
     this.#config = options.config;
     this.#locatorClass = options.locatorClass;
     this.#navigationTimeout = options.navigationTimeout ?? NAVIGATION_TIMEOUT;
+    this.#newTabNetworkCapture = options.newTabNetworkCapture;
     this.target = target;
     this.id = id;
     this.isolatedContextName = options.isolatedContextName;
@@ -385,6 +389,17 @@ export class McpPage implements ContextPage {
       this.#networkCollector = new NetworkCollector(page, {
         maxNavigationSaved: this.#config.resolved.maxNavigationSaved,
       });
+      if (this.#newTabNetworkCapture) {
+        // @ts-expect-error internal Puppeteer target id.
+        const targetId: string | undefined = this.target._targetId;
+        if (targetId) {
+          for (const request of this.#newTabNetworkCapture.drainForTarget(
+            targetId,
+          )) {
+            this.#networkCollector.collectExternal(request);
+          }
+        }
+      }
       this.#consoleCollector = new ConsoleCollector(
         page,
         collect => {

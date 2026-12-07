@@ -69,6 +69,7 @@ describe('cli args parsing', () => {
     experimentalVision: false,
     experimentalToonFormat: false,
     experimentalIncludeAllPages: false,
+    experimentalCaptureNewTabRequests: false,
     experimentalInteropTools: false,
     experimentalScreencast: false,
     memoryDebugging: false,

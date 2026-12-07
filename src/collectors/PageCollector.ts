@@ -112,6 +112,7 @@ export interface PageCollectorOptions {
 export class PageCollector<T> {
   protected pptrPage: Page;
   #listeners?: ListenerMap<PageEvents>;
+  #collect?: (item: T) => void;
   protected readonly maxNavigationSaved: number;
 
   /**
@@ -137,7 +138,7 @@ export class PageCollector<T> {
 
     const idGenerator = createIdGenerator();
 
-    const listenerMap = listeners(value => {
+    const collect = (value: T): void => {
       const withId = value as WithSymbolId<T>;
       withId[stableIdSymbol] = idGenerator();
       this.storage[0].push(withId);
@@ -151,7 +152,10 @@ export class PageCollector<T> {
         );
         this.onEvicted(evicted);
       }
-    });
+    };
+    this.#collect = collect;
+
+    const listenerMap = listeners(collect);
 
     listenerMap['framenavigatednewdocument'] = (frame: Frame) => {
       // Only split the storage on main frame navigation. Puppeteer reports
@@ -176,6 +180,16 @@ export class PageCollector<T> {
         this.pptrPage.off(name, listener as Handler<unknown>);
       }
     }
+  }
+
+  /**
+   * Adds a resource that was collected outside of the page-level Puppeteer
+   * listeners, such as a new tab's first requests captured over CDP before the
+   * Puppeteer `Page` existed. The item is stored in the current navigation
+   * bucket and assigned a stable id exactly like a live one.
+   */
+  collectExternal(item: T): void {
+    this.#collect?.(item);
   }
 
   protected splitAfterNavigation(): void {

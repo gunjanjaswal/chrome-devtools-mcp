@@ -1278,6 +1278,66 @@ describe('McpPage', () => {
     });
   });
 
+  describe('new tab network capture', () => {
+    const server = serverHooks();
+
+    it("captures a new tab's first navigation, including a redirect, when experimentalCaptureNewTabRequests is enabled", async () => {
+      server.addRoute('/popup-redirect', async (_req, res) => {
+        res.writeHead(302, {
+          Location: server.getRoute('/popup-landing'),
+        });
+        res.end();
+      });
+      server.addHtmlRoute('/popup-landing', html`<main>Popup landed</main>`);
+      server.addHtmlRoute('/opener', html`<main>Opener</main>`);
+
+      await withMcpContext(
+        async (_response, context) => {
+          const opener = context.getSelectedMcpPage();
+          await opener.pptrPage.goto(server.getRoute('/opener'));
+
+          const popupUrl = server.getRoute('/popup-redirect');
+          await opener.pptrPage.evaluate(url => {
+            window.open(url, '_blank');
+          }, popupUrl);
+
+          // Wait for the popup's McpPage to appear and finish its initial
+          // navigation through the redirect.
+          const deadline = Date.now() + 5000;
+          let popup: McpPage | undefined;
+          while (Date.now() < deadline) {
+            popup = context
+              .getPages()
+              .find(
+                page =>
+                  page !== opener &&
+                  page.target.url().includes('popup-landing'),
+              );
+            if (popup) {
+              break;
+            }
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          assert.ok(popup, 'popup page did not appear');
+
+          await popup.init();
+
+          const urls = popup.getNetworkRequests(true).map(req => req.url());
+          assert.ok(
+            urls.some(url => url.includes('/popup-redirect')),
+            `expected the initial redirected request, got: ${urls.join(', ')}`,
+          );
+          assert.ok(
+            urls.some(url => url.includes('/popup-landing')),
+            `expected the landing request, got: ${urls.join(', ')}`,
+          );
+        },
+        {},
+        {experimentalCaptureNewTabRequests: true},
+      );
+    });
+  });
+
   describe('waitForTextOnPage()', () => {
     it('finds text on the page', async () => {
       await withMcpContext(async (_response, context) => {
